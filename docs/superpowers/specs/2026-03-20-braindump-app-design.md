@@ -139,7 +139,7 @@ timezone: string
 ```
 
 **Global Secondary Indexes**
-- **GSI1** — PK: `USER#<userId>`, SK: `TYPE#<type>#<status>` — query by category and status
+- **GSI1** — PK: `USER#<userId>`, SK: `TYPE#<type>#<status>#<timestamp>` — query by category and status, with timestamp suffix for deterministic sort order
 - **GSI2** — PK: `USER#<userId>`, SK: `DUE#<dueDate>` — query by due date for nudger
 
 ## Integrations
@@ -155,6 +155,7 @@ timezone: string
 - Read/create events
 - OAuth 2.0 authentication flow
 - LLM detects Google Meet vs Outlook context and routes to correct calendar
+- V1: user sets a primary calendar in preferences. If both are connected, LLM uses context clues (e.g., "Google Meetings" in input) to override, but defaults to primary
 
 ### OneNote (Microsoft Graph API)
 - Create pages in designated notebook/section
@@ -220,7 +221,7 @@ timezone: string
 ## LLM Strategy
 
 - **Claude Haiku** for all operations by default — fast, cheap, capable enough for categorization and light agentic tasks
-- **Tiered approach (future):** Haiku for quick capture/categorization, Sonnet for deeper chat/review sessions
+- **V1 consideration:** Chat mode may benefit from Sonnet for complex planning conversations. Start with Haiku everywhere, evaluate during testing, and upgrade chat to Sonnet if quality is insufficient
 - Structured JSON output for categorization; conversational output for chat mode
 - System prompts tailored per Lambda function (categorizer vs chat vs nudger)
 

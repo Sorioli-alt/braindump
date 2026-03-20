@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+:root {
+  --color-task: #f48fb1;
+  --color-learning: #81c784;
+  --color-idea: #ffb74d;
+  --color-habit: #ce93d8;
+  --color-project: #4fc3f7;
+  --color-reminder: #ef5350;
+}
+
+body {
+  @apply bg-gray-950 text-gray-100 min-h-screen;
+}

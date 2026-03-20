@@ -1,0 +1,191 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: BrainDump App - Core Infrastructure
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 256
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref BrainDumpTable
+        ANTHROPIC_API_KEY: '{{resolve:ssm:/braindump/anthropic-api-key}}'
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+
+Resources:
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub braindump-users-${Stage}
+      AutoVerifiedAttributes:
+        - email
+      UsernameAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          RequireUppercase: true
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: true
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub braindump-web-${Stage}
+      UserPoolId: !Ref UserPool
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      SupportedIdentityProviders:
+        - COGNITO
+
+  BrainDumpTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub braindump-${Stage}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  BrainDumpApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub braindump-api-${Stage}
+      StageName: !Ref Stage
+      Cors:
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowOrigin: "'*'"
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt UserPool.Arn
+
+  CaptureFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub braindump-capture-${Stage}
+      CodeUri: capture/
+      Handler: app.handler
+      Layers:
+        - !Ref SharedLayer
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref BrainDumpTable
+        - SSMParameterReadPolicy:
+            ParameterName: braindump/anthropic-api-key
+      Events:
+        PostCapture:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BrainDumpApi
+            Path: /capture
+            Method: POST
+
+  ItemsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub braindump-items-${Stage}
+      CodeUri: items/
+      Handler: app.handler
+      Layers:
+        - !Ref SharedLayer
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref BrainDumpTable
+      Events:
+        GetItems:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BrainDumpApi
+            Path: /items
+            Method: GET
+        GetItemsByType:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BrainDumpApi
+            Path: /items/{type}
+            Method: GET
+        UpdateItem:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BrainDumpApi
+            Path: /items/{itemId}
+            Method: PUT
+        DeleteItem:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BrainDumpApi
+            Path: /items/{itemId}
+            Method: DELETE
+        GetDashboard:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BrainDumpApi
+            Path: /dashboard
+            Method: GET
+
+  SharedLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub braindump-shared-${Stage}
+      ContentUri: shared/
+      CompatibleRuntimes:
+        - python3.12
+    Metadata:
+      BuildMethod: python3.12
+
+Outputs:
+  ApiUrl:
+    Value: !Sub "https://${BrainDumpApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}"
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  TableName:
+    Value: !Ref BrainDumpTable
